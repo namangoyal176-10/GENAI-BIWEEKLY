@@ -1,0 +1,599 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mirai Handbook RAG — Policy Assistant</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #0b0f19;
+      --surface: #111827;
+      --surface-2: #1a2234;
+      --border: rgba(148, 163, 184, 0.16);
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #6366f1;
+      --accent-2: #22d3ee;
+      --success: #10b981;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background:
+        radial-gradient(circle at 15% 10%, rgba(99, 102, 241, 0.16), transparent 35%),
+        radial-gradient(circle at 85% 90%, rgba(34, 211, 238, 0.12), transparent 35%),
+        var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .app-shell {
+      max-width: 1240px;
+      width: 100%;
+      margin: 0 auto;
+      padding: 24px 20px 32px;
+      display: grid;
+      grid-template-columns: 320px 1fr;
+      gap: 20px;
+      flex: 1;
+    }
+
+    @media (max-width: 920px) {
+      .app-shell { grid-template-columns: 1fr; }
+    }
+
+    .card {
+      background: rgba(17, 24, 39, 0.82);
+      backdrop-filter: blur(14px);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      box-shadow: 0 20px 45px rgba(0, 0, 0, 0.35);
+    }
+
+    /* Sidebar */
+    .sidebar {
+      padding: 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+      height: fit-content;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .brand-icon {
+      width: 42px;
+      height: 42px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      display: grid;
+      place-items: center;
+      font-weight: 700;
+      font-size: 18px;
+      color: #fff;
+      flex-shrink: 0;
+    }
+
+    .brand h1 {
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+
+    .brand p {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+
+    .stat-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    .stat-box {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
+    }
+
+    .stat-label {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+    }
+
+    .stat-val {
+      font-size: 15px;
+      font-weight: 600;
+      margin-top: 4px;
+      color: var(--text);
+      word-break: break-word;
+    }
+
+    .badge-live {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      color: var(--success);
+      background: rgba(16, 185, 129, 0.12);
+      border: 1px solid rgba(16, 185, 129, 0.25);
+      padding: 5px 10px;
+      border-radius: 999px;
+      width: fit-content;
+    }
+
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--success);
+      box-shadow: 0 0 8px var(--success);
+    }
+
+    .section-title {
+      font-size: 12px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      margin-bottom: 10px;
+    }
+
+    .preset-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .preset-btn {
+      text-align: left;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      color: var(--text);
+      cursor: pointer;
+      transition: all 0.18s ease;
+      font-size: 13px;
+      line-height: 1.35;
+    }
+
+    .preset-btn:hover {
+      border-color: rgba(99, 102, 241, 0.6);
+      background: rgba(99, 102, 241, 0.12);
+      transform: translateY(-1px);
+    }
+
+    .preset-id {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      color: var(--accent-2);
+      font-weight: 600;
+      margin-right: 6px;
+    }
+
+    .run-all-btn {
+      width: 100%;
+      padding: 10px 14px;
+      border-radius: 10px;
+      border: 1px solid rgba(34, 211, 238, 0.35);
+      background: rgba(34, 211, 238, 0.1);
+      color: var(--accent-2);
+      font-weight: 600;
+      font-size: 13px;
+      cursor: pointer;
+      transition: all 0.18s ease;
+    }
+
+    .run-all-btn:hover {
+      background: rgba(34, 211, 238, 0.2);
+    }
+
+    /* Main Chat Area */
+    .main-panel {
+      display: flex;
+      flex-direction: column;
+      height: calc(100vh - 56px);
+      min-height: 620px;
+      overflow: hidden;
+    }
+
+    .topbar {
+      padding: 18px 24px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .topbar h2 {
+      font-size: 16px;
+      font-weight: 600;
+    }
+
+    .topbar span {
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .messages {
+      flex: 1;
+      overflow-y: auto;
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    .empty-state {
+      margin: auto;
+      text-align: center;
+      max-width: 480px;
+      color: var(--muted);
+    }
+
+    .empty-state h3 {
+      color: var(--text);
+      font-size: 18px;
+      margin-bottom: 8px;
+    }
+
+    .empty-state p {
+      font-size: 14px;
+      line-height: 1.6;
+    }
+
+    .msg {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-width: 92%;
+    }
+
+    .msg.user {
+      align-self: flex-end;
+      align-items: flex-end;
+    }
+
+    .msg.bot {
+      align-self: flex-start;
+      width: 100%;
+    }
+
+    .bubble-user {
+      background: linear-gradient(135deg, var(--accent), #4f46e5);
+      color: #fff;
+      padding: 12px 16px;
+      border-radius: 14px 14px 4px 14px;
+      font-size: 14px;
+      line-height: 1.5;
+    }
+
+    .bubble-bot {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      padding: 16px 18px;
+      border-radius: 14px 14px 14px 4px;
+      font-size: 14px;
+      line-height: 1.65;
+    }
+
+    .not-found-pill {
+      display: inline-block;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 13px;
+      font-weight: 600;
+      color: #fca5a5;
+      background: rgba(239, 68, 68, 0.14);
+      border: 1px solid rgba(239, 68, 68, 0.35);
+      padding: 4px 10px;
+      border-radius: 8px;
+    }
+
+    .meta-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      margin-top: 12px;
+      padding-top: 10px;
+      border-top: 1px solid var(--border);
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .source-tag {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      color: var(--accent-2);
+      background: rgba(34, 211, 238, 0.1);
+      border: 1px solid rgba(34, 211, 238, 0.25);
+      padding: 3px 8px;
+      border-radius: 6px;
+    }
+
+    details.evidence {
+      margin-top: 10px;
+      background: rgba(11, 15, 25, 0.65);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px 12px;
+    }
+
+    details.evidence summary {
+      cursor: pointer;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--muted);
+    }
+
+    .chunk-item {
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px dashed var(--border);
+      font-size: 12px;
+      color: #cbd5e1;
+      line-height: 1.5;
+    }
+
+    .chunk-head {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      color: var(--warn);
+      margin-bottom: 4px;
+    }
+
+    .composer {
+      padding: 16px 20px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      gap: 10px;
+      background: rgba(15, 23, 42, 0.7);
+    }
+
+    .composer input {
+      flex: 1;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px 16px;
+      color: var(--text);
+      font-size: 14px;
+      outline: none;
+    }
+
+    .composer input:focus {
+      border-color: var(--accent);
+    }
+
+    .send-btn {
+      background: linear-gradient(135deg, var(--accent), #4f46e5);
+      color: #fff;
+      border: none;
+      border-radius: 12px;
+      padding: 0 20px;
+      font-weight: 600;
+      font-size: 14px;
+      cursor: pointer;
+      transition: opacity 0.15s ease;
+    }
+
+    .send-btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="card sidebar">
+      <div class="brand">
+        <div class="brand-icon">M</div>
+        <div>
+          <h1>Mirai Handbook RAG</h1>
+          <p>Academic &amp; Hostel Policy AI</p>
+        </div>
+      </div>
+
+      <div class="badge-live">
+        <span class="dot"></span>
+        <span>ChromaDB Persisted &amp; Ready</span>
+      </div>
+
+      <div class="stat-grid">
+        <div class="stat-box">
+          <div class="stat-label">Chunks</div>
+          <div class="stat-val" id="stat-chunks">—</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">Embeddings</div>
+          <div class="stat-val" id="stat-embed">—</div>
+        </div>
+        <div class="stat-box" style="grid-column: span 2;">
+          <div class="stat-label">Grounding Mode</div>
+          <div class="stat-val" id="stat-mode">—</div>
+        </div>
+      </div>
+
+      <div>
+        <div class="section-title">Assessment Questions</div>
+        <div class="preset-list" id="preset-list"></div>
+      </div>
+
+      <button class="run-all-btn" id="run-all-btn">Run All 5 Assessment Queries</button>
+    </aside>
+
+    <main class="card main-panel">
+      <div class="topbar">
+        <div>
+          <h2>Strictly Grounded Policy Assistant</h2>
+          <span>Answers strictly from the 50-page Mirai Handbook PDF · Returns <code>[not found]</code> if absent</span>
+        </div>
+      </div>
+
+      <div class="messages" id="messages">
+        <div class="empty-state" id="empty-state">
+          <h3>Ask about Mirai Academic &amp; Hostel Policies</h3>
+          <p>
+            Select any of the 5 assessment questions on the left or type your own question below.
+            Every response is strictly grounded in ChromaDB-retrieved PDF chunks with page citations.
+          </p>
+        </div>
+      </div>
+
+      <form class="composer" id="query-form">
+        <input
+          type="text"
+          id="question-input"
+          placeholder="Ask about attendance, medical leave, student clubs, hostel curfew..."
+          autocomplete="off"
+          required
+        />
+        <button type="submit" class="send-btn" id="send-btn">Ask</button>
+      </form>
+    </main>
+  </div>
+
+  <script>
+    const messagesEl = document.getElementById('messages');
+    const emptyStateEl = document.getElementById('empty-state');
+    const formEl = document.getElementById('query-form');
+    const inputEl = document.getElementById('question-input');
+    const sendBtn = document.getElementById('send-btn');
+    const presetListEl = document.getElementById('preset-list');
+    const runAllBtn = document.getElementById('run-all-btn');
+
+    let assessmentQuestions = [];
+
+    async function loadInit() {
+      const [statsRes, assessRes] = await Promise.all([
+        fetch('/api/stats'),
+        fetch('/api/assessment')
+      ]);
+      const stats = await statsRes.json();
+      assessmentQuestions = await assessRes.json();
+
+      document.getElementById('stat-chunks').textContent = stats.total_chunks;
+      document.getElementById('stat-embed').textContent = stats.embedding_model;
+      document.getElementById('stat-mode').textContent = stats.generation_mode;
+
+      presetListEl.innerHTML = '';
+      assessmentQuestions.forEach((item) => {
+        const btn = document.createElement('button');
+        btn.className = 'preset-btn';
+        btn.type = 'button';
+        btn.innerHTML = `<span class="preset-id">${item.id}</span>${item.label}`;
+        btn.onclick = () => askQuestion(item.question);
+        presetListEl.appendChild(btn);
+      });
+    }
+
+    function escapeHtml(str) {
+      return str
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+    }
+
+    function appendUserMessage(text) {
+      if (emptyStateEl) emptyStateEl.remove();
+      const div = document.createElement('div');
+      div.className = 'msg user';
+      div.innerHTML = `<div class="bubble-user">${escapeHtml(text)}</div>`;
+      messagesEl.appendChild(div);
+      messagesEl.scrollTop = messagesEl.scrollHeight;
+    }
+
+    function appendBotMessage(data) {
+      const div = document.createElement('div');
+      div.className = 'msg bot';
+
+      const isNotFound = data.answer.trim() === '[not found]';
+      const answerHtml = isNotFound
+        ? `<span class="not-found-pill">[not found]</span> <span style="color: var(--muted); margin-left: 8px;">Information not present in the handbook PDF.</span>`
+        : escapeHtml(data.answer);
+
+      const sourcesHtml = (data.sources && data.sources.length)
+        ? data.sources.map(s => `<span class="source-tag">${escapeHtml(s)}</span>`).join('')
+        : `<span class="source-tag" style="opacity:0.6">No grounded source</span>`;
+
+      const chunksHtml = (data.retrieved_chunks || []).map(c => `
+        <div class="chunk-item">
+          <div class="chunk-head">Page ${c.page} · ${c.chunk_id} · hybrid=${c.score} (sem=${c.semantic_score}, lex=${c.lexical_score})</div>
+          <div>${escapeHtml(c.text.slice(0, 320))}${c.text.length > 320 ? '…' : ''}</div>
+        </div>
+      `).join('');
+
+      div.innerHTML = `
+        <div class="bubble-bot">
+          <div>${answerHtml}</div>
+          <div class="meta-row">
+            <span>Sources:</span>
+            ${sourcesHtml}
+            <span style="margin-left:auto;">${data.latency_ms} ms</span>
+          </div>
+          <details class="evidence">
+            <summary>View retrieved ChromaDB chunks (${(data.retrieved_chunks || []).length})</summary>
+            ${chunksHtml}
+          </details>
+        </div>
+      `;
+      messagesEl.appendChild(div);
+      messagesEl.scrollTop = messagesEl.scrollHeight;
+    }
+
+    async function askQuestion(question) {
+      if (!question.trim()) return;
+      appendUserMessage(question);
+      sendBtn.disabled = true;
+      try {
+        const res = await fetch('/api/ask', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ question })
+        });
+        const data = await res.json();
+        appendBotMessage(data);
+      } finally {
+        sendBtn.disabled = false;
+      }
+    }
+
+    formEl.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const q = inputEl.value;
+      inputEl.value = '';
+      askQuestion(q);
+    });
+
+    runAllBtn.addEventListener('click', async () => {
+      runAllBtn.disabled = true;
+      for (const item of assessmentQuestions) {
+        await askQuestion(item.question);
+      }
+      runAllBtn.disabled = false;
+    });
+
+    loadInit();
+  </script>
+</body>
+</html>
