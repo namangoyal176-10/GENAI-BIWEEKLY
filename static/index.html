@@ -505,6 +505,12 @@
         btn.onclick = () => askQuestion(item.question);
         presetListEl.appendChild(btn);
       });
+
+      if (new URLSearchParams(window.location.search).get('autorun') === '1') {
+        for (const item of assessmentQuestions) {
+          await askQuestion(item.question);
+        }
+      }
     }
 
     function escapeHtml(str) {

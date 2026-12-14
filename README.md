@@ -1,44 +1,123 @@
 # Mirai Academic & Hostel Handbook — Strictly Grounded RAG System
 
-A Retrieval-Augmented Generation (RAG) system built for the **Mirai School of Technology Academic & Hostel Policy Handbook** (50-page official PDF). It answers student queries on attendance policies, medical leave, campus facilities, student clubs, and hostel rules strictly from retrieved PDF evidence, returning exact page/chunk citations or `[not found]` when information is absent from the handbook.
+![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
+![ChromaDB](https://img.shields.io/badge/Vector%20DB-ChromaDB-FF6F00)
+![FastAPI](https://img.shields.io/badge/Web%20UI-FastAPI-009688?logo=fastapi&logoColor=white)
+![Embeddings](https://img.shields.io/badge/Embeddings-all--MiniLM--L6--v2-6366F1)
+
+A **Retrieval-Augmented Generation (RAG)** system built on the **Mirai School of Technology Academic & Hostel Policy Handbook** (50-page official PDF). It answers student queries regarding attendance policies, medical leave, campus facilities, student clubs, and hostel rules **strictly from retrieved PDF evidence**—citing exact page numbers and chunk IDs, and returning `[not found]` whenever information is absent from the handbook.
 
 ---
 
-## 1. RAG Architecture & Workflow
+## Web UI Preview
+
+![Mirai Handbook RAG Web UI](assets/ui_screenshot.png)
+
+> Interactive FastAPI + glassmorphic dark-mode UI featuring persisted ChromaDB diagnostics, one-click assessment queries, `[not found]` detection pills, exact `Page (chunk_id)` citations, sub-15 ms query latency, and expandable retrieved chunk evidence.
+
+---
+
+## RAG Architecture & End-to-End Workflow
+
+### System Workflow Diagram
 
 ```mermaid
-flowchart LR
-    PDF["Handbook PDF (50 pages)"] --> Ingest["PyMuPDF Ingestion"]
-    Ingest --> Chunk["RecursiveCharacterTextSplitter (1200 chars / 200 overlap)"]
-    Chunk --> Embed["SentenceTransformer (all-MiniLM-L6-v2)"]
-    Embed --> Chroma["Persisted ChromaDB (./chroma_db, 144 chunks)"]
-    Query["Student Query"] --> Hybrid["Hybrid Retrieval (Cosine + BM25)"]
-    Chroma --> Hybrid
-    Hybrid --> Gate{"Strict Grounding Gate"}
-    Gate -- "Evidence Missing" --> NotFound["Return [not found]"]
-    Gate -- "Grounded" --> Synth["Grounded Synthesis (Gemini API or Local Extractive)"]
-    Synth --> Out["{answer, sources}"]
+flowchart TD
+    subgraph Ingestion["1. Offline Indexing & Persistence (One-Time)"]
+        A["Mirai Handbook PDF (50 pages)"] --> B["PyMuPDF Page Extraction\n(rag_engine.load_pdf_pages)"]
+        B --> C["RecursiveCharacterTextSplitter\n(chunk_size=1200, overlap=200)"]
+        C --> D["SentenceTransformer\n(all-MiniLM-L6-v2, 384-d normalized)"]
+        D --> E[("Persisted ChromaDB\n./chroma_db · 144 chunks")]
+    end
+
+    subgraph Query["2. Online Retrieval & Strict Grounding"]
+        Q["Student Question"] --> Q1["Query Embedding\n(all-MiniLM-L6-v2)"]
+        Q --> Q2["BM25 Lexical Tokenization\n(rank-bm25)"]
+        E --> S1["ChromaDB Cosine Search"]
+        Q1 --> S1
+        Q2 --> S2["BM25 Corpus Scoring"]
+        S1 --> H["Hybrid Reranker\n(0.65 Semantic + 0.35 Lexical)"]
+        S2 --> H
+        H --> G{"Strict Grounding Gate\n(is_query_grounded)"}
+        G -- "Low similarity or\nmissing key entities" --> NF["Return {'answer': '[not found]', 'sources': []}"]
+        G -- "Grounded in PDF" --> SY{"GEMINI_API_KEY\nset in .env?"}
+        SY -- "Yes" --> LLM["Gemini Grounded Synthesis\n(Strict context-only prompt)"]
+        SY -- "No" --> EXT["Local Grounded Extractive Synthesizer\n(Strips boilerplate, cites exact clauses)"]
+        LLM --> OUT["Return {'answer': ..., 'sources': ['Page X (pX_cY)']}"]
+        EXT --> OUT
+    end
+```
+
+### Workflow Breakdown
+
+1. **PDF Ingestion (`load_pdf_pages`)**:
+   - Reads `data/mirai_academic_and_hostel_handbook_50p.pdf` page-by-page using `pymupdf`, preserving exact page numbers (`1` through `50`).
+2. **Text Chunking (`chunk_pages`)**:
+   - Uses `RecursiveCharacterTextSplitter` (`chunk_size=1200`, `chunk_overlap=200`) with section-aware separators so policy tables and clauses remain intact.
+   - Produces **144 chunks**, each tagged with `{"page": <int>, "chunk_id": "p<page>_c<idx>", "source": "Page <page>"}`.
+3. **Embedding Generation & ChromaDB Persistence (`get_or_build_vector_store`)**:
+   - Encodes chunks into 384-dimensional normalized vectors using `sentence-transformers/all-MiniLM-L6-v2`.
+   - Persists vectors, documents, and metadata in `./chroma_db` (`mirai_handbook` collection, cosine distance).
+   - On subsequent runs or server restarts, ChromaDB reloads directly from disk without regenerating embeddings.
+4. **Hybrid Retrieval (`retrieve`)**:
+   - Combines dense semantic similarity from ChromaDB (`0.65` weight) with sparse BM25 lexical matching (`0.35` weight) so both natural-language phrasing and exact identifiers (e.g., `72%`, `Medical Leave`, `Faculty Coordinator`, `Mirai_Student_5G`) are scored accurately.
+5. **Strict Grounding & `[not found]` Handling (`is_query_grounded`)**:
+   - Verifies semantic threshold, keyword coverage, and presence of specific technical/facility terms in the top retrieved chunks.
+   - If the handbook does not contain the requested information, the system refuses to guess and returns `{"answer": "[not found]", "sources": []}`.
+6. **Grounded Answer Synthesis**:
+   - When `GEMINI_API_KEY` is provided in `.env`, queries Gemini with a strict context-only prompt.
+   - When running offline without an API key, the deterministic **Local Grounded Synthesizer** extracts the exact relevant policy clauses and appends the page/chunk citation.
+
+---
+
+## Project Structure
+
+```text
+├── assets/
+│   ├── ui_screenshot.png          # Live Web UI screenshot
+│   └── execution_output.png       # CLI / API assessment output screenshot
+├── chroma_db/                     # Persisted ChromaDB vector store (144 chunks)
+├── data/
+│   └── mirai_academic_and_hostel_handbook_50p.pdf
+├── static/
+│   └── index.html                 # Interactive Web UI (HTML/CSS/JS)
+├── .env.example                   # Environment variable template
+├── .gitignore                     # Ignores .env, __pycache__, etc.
+├── main.py                        # CLI runner & top-level `answer()` export
+├── rag_engine.py                  # Core RAG pipeline (ingest, chunk, embed, retrieve, answer)
+├── requirements.txt               # Python dependencies
+├── server.py                      # FastAPI web server & REST API
+└── README.md
 ```
 
 ---
 
-## 2. Technical Implementation
+## Required Function & API
 
-- **PDF Ingestion (`rag_engine.py`)**: Loads `data/mirai_academic_and_hostel_handbook_50p.pdf` page-by-page using `pymupdf`, preserving exact page numbers (`1`–`50`).
-- **Text Chunking**: Splits each page using `RecursiveCharacterTextSplitter(chunk_size=1200, chunk_overlap=200)` into **144** overlapping chunks with metadata (`page`, `chunk_id`, `source`).
-- **Embedding Generation**: Encodes chunks with `sentence-transformers/all-MiniLM-L6-v2` (normalized 384-d embeddings).
-- **Vector Database & Persistence**: Stores embeddings and documents in `chromadb.PersistentClient(path="./chroma_db")` (`mirai_handbook` collection, cosine space). Subsequent runs reload the persisted database immediately without re-embedding.
-- **Hybrid Retrieval & Strict Grounding**: Combines ChromaDB cosine similarity (`0.65`) with BM25 lexical scoring (`0.35`), followed by a grounding gate (`is_query_grounded`) that verifies both semantic relevance and key entity/term presence. If unsupported, it returns `{"answer": "[not found]", "sources": []}`.
-- **Environment Variables**: All paths, model names, and optional API keys (`GEMINI_API_KEY`) are loaded from `.env` via `python-dotenv` (see `.env.example`).
-- **Required Function**:
-  ```python
-  from rag_engine import answer
-  result = answer("...")  # -> {"answer": <str>, "sources": [<page_or_chunk_id>, ...]}
-  ```
+### Python Function
+```python
+from rag_engine import answer  # or: from main import answer
+
+result = answer("I have 72% attendance this semester. How many attendance marks will I receive, and am I eligible to appear for the final examination?")
+# Returns:
+# {
+#   "answer": "SECTION 3.4: STANDARD ATTENDANCE EVALUATION & DEBARMENT POLICY ... (Source: Page 7, p7_c2)",
+#   "sources": ["Page 7 (p7_c2)"]
+# }
+```
+
+### FastAPI Endpoints (`server.py`)
+| Method | Endpoint | Description |
+| :--- | :--- | :--- |
+| `GET` | `/` | Serves the interactive Web UI (`?autorun=1` auto-runs Q1–Q5) |
+| `GET` | `/api/stats` | Returns ChromaDB collection count, embedding model, and grounding mode |
+| `GET` | `/api/assessment` | Returns the 5 assessment questions |
+| `POST` | `/api/ask` | Accepts `{"question": "..."}` and returns answer, sources, chunks, and latency |
+| `POST` | `/api/rebuild` | Re-ingests the PDF and rebuilds the persisted ChromaDB collection |
 
 ---
 
-## 3. Assessment Questions & Generated Answers
+## Assessment Questions & Generated Answers
 
 ### Q1. I have 72% attendance this semester. How many attendance marks will I receive, and am I eligible to appear for the final examination?
 - **Generated Answer**:
@@ -65,7 +144,7 @@ flowchart LR
 
 ---
 
-## 4. Expected vs. Actual Generated Answers
+## Expected vs. Actual Generated Answers
 
 | Question | Expected Answer | Actual Generated Answer | Source Reference | Status |
 | :--- | :--- | :--- | :--- | :--- |
@@ -77,25 +156,29 @@ flowchart LR
 
 ---
 
-## 5. Execution Output Screenshot
+## CLI Execution Output Screenshot
 
 ![Project Execution Output](assets/execution_output.png)
 
 ---
 
-## 6. Setup & Running Locally
+## Quickstart & Setup
 
 ```bash
-# 1. Install dependencies
+# 1. Clone the repository
+git clone https://github.com/namangoyal176-10/GENAI-BIWEEKLY.git
+cd GENAI-BIWEEKLY
+
+# 2. Install dependencies
 pip install -r requirements.txt
 
-# 2. Configure environment variables
+# 3. Configure environment variables (optional GEMINI_API_KEY)
 cp .env.example .env
 
-# 3. Run the assessment CLI
+# 4. Run the assessment CLI (reloads persisted ./chroma_db automatically)
 python3 main.py
 
-# 4. Launch the interactive Web UI
+# 5. Launch the Web UI
 uvicorn server:app --host 127.0.0.1 --port 8000
-# Open http://127.0.0.1:8000
+# Open http://127.0.0.1:8000 (or http://127.0.0.1:8000/?autorun=1)
 ```
